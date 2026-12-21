@@ -1,0 +1,1590 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>PeerChat — Offline-first</title>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script>if(!window.Peer){document.write('<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"><\/script>');}</script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0b0f19;
+      color: #f3f4f6;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    button, .lbl {
+      font: inherit;
+      cursor: pointer;
+      border: 0;
+      border-radius: 10px;
+      background: #4f46e5;
+      color: #fff;
+      padding: 8px 12px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    button:active, .lbl:active { opacity: 0.85; }
+    input {
+      font: inherit;
+      background: #1f2937;
+      border: 1px solid #374151;
+      border-radius: 10px;
+      color: #fff;
+      padding: 9px 11px;
+      min-width: 0;
+      outline: none;
+    }
+    input:focus { border-color: #6366f1; }
+    .hid { display: none !important; }
+
+    /* टॉप हेडर और रूम आईडी बार */
+    header, .bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      background: #111827;
+      border-bottom: 1px solid #1f2937;
+    }
+    .bar button { background: none; font-size: 20px; padding: 4px 8px; }
+    .grow { flex: 1; min-width: 0; }
+    small {
+      display: block;
+      color: #9ca3af;
+      font-size: 12px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .av {
+      border-radius: 50%;
+      object-fit: cover;
+      background: #4f46e5;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      flex-shrink: 0;
+      color: #fff;
+    }
+
+    /* ऊपर रूम कोड और कस्टम आईडी बार */
+    .room-panel {
+      background: #111827;
+      border-bottom: 1px solid #1f2937;
+      padding: 8px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .code-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+      flex-wrap: wrap;
+      font-size: 13px;
+    }
+    .code-row input {
+      flex: 1;
+      padding: 7px 10px;
+      font-size: 13px;
+    }
+    .btn-sec { background: #374151; padding: 7px 10px; font-size: 13px; }
+    .btn-ok { background: #059669; padding: 7px 12px; font-size: 13px; }
+
+    /* मुख्य स्क्रॉल एरिया */
+    .main-area {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+    }
+    .tab-pane {
+      display: none;
+      flex-direction: column;
+      flex: 1;
+    }
+    .tab-pane.active {
+      display: flex;
+    }
+
+    .sec { padding: 8px 14px; color: #818cf8; font-size: 12px; font-weight: 700; }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      border-bottom: 1px solid #151b2b;
+      cursor: pointer;
+    }
+    .row:active { background: #151b2b; }
+    .avw { position: relative; }
+    .dot {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #10b981;
+      border: 2px solid #0b0f19;
+    }
+    .badge { background: #10b981; border-radius: 99px; padding: 2px 8px; font-size: 12px; }
+    .empty { text-align: center; color: #6b7280; padding: 24px 16px; font-size: 14px; }
+
+    /* नीचे की साफ नेविगेशन बार: मैसेज, स्टेटस, कॉल्स, प्रोफाइल */
+    .bottom-nav {
+      display: flex;
+      background: #111827;
+      border-top: 1px solid #1f2937;
+      padding: 6px 0;
+    }
+    .bot-btn {
+      flex: 1;
+      background: none;
+      color: #9ca3af;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      padding: 6px;
+      font-size: 12px;
+      border-radius: 0;
+      border-top: 2px solid transparent;
+    }
+    .bot-btn.active {
+      color: #818cf8;
+      border-top-color: #4f46e5;
+    }
+    .bot-btn span:first-child { font-size: 18px; }
+
+    /* चैट ओवरले */
+    .ov {
+      position: fixed;
+      inset: 0;
+      background: #0b0f19;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+    }
+    #mbox {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .m {
+      max-width: 78%;
+      padding: 8px 12px;
+      border-radius: 14px;
+      word-break: break-word;
+      font-size: 15px;
+    }
+    .m img { max-width: 100%; border-radius: 8px; display: block; }
+    .me { align-self: flex-end; background: #4f46e5; }
+    .th { align-self: flex-start; background: #1f2937; }
+    .inp {
+      display: flex;
+      gap: 8px;
+      padding: 10px;
+      background: #111827;
+      border-top: 1px solid #1f2937;
+      align-items: center;
+    }
+    .inp .tx { flex: 1; }
+
+    .center { text-align: center; padding: 20px; }
+    .center .av { margin: auto; }
+    .card-box {
+      background: #111827;
+      margin: 12px 14px;
+      padding: 16px;
+      border-radius: 14px;
+      border: 1px solid #1f2937;
+    }
+    .card-box h3 { margin: 0 0 10px 0; font-size: 16px; color: #818cf8; }
+    .acts { display: flex; justify-content: center; gap: 14px; }
+    .acts button {
+      background: #1f2937;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      width: 90px;
+      padding: 12px;
+    }
+    .acts span { font-size: 12px; }
+    .fr { display: flex; gap: 8px; justify-content: center; padding: 20px; }
+    .ok { background: #059669; }
+    .red { background: #dc2626; }
+
+    /* कॉल स्क्रीन */
+    #callov { background: #000; z-index: 40; }
+    #rv { flex: 1; width: 100%; object-fit: cover; min-height: 0; }
+    #lv { position: absolute; right: 12px; top: 12px; width: 100px; border-radius: 10px; background: #111; }
+    #cinfo { position: absolute; top: 28%; width: 100%; text-align: center; }
+    .ctl { position: absolute; bottom: 30px; width: 100%; display: flex; justify-content: center; gap: 16px; }
+    .ctl button { border-radius: 50%; width: 56px; height: 56px; font-size: 22px; background: #374151; }
+    #inc { align-items: center; justify-content: center; background: #000c; z-index: 50; }
+    .card {
+      background: #111827;
+      padding: 24px;
+      border-radius: 18px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      width: 290px;
+    }
+    #toasts {
+      position: fixed;
+      top: 10px;
+      left: 0;
+      right: 0;
+      z-index: 99;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      pointer-events: none;
+    }
+    .toast {
+      background: #1f2937;
+      border: 1px solid #4f46e5;
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+    }
+/* PeerChat refreshed home UI — visual-only layer; existing app logic is unchanged */
+    :root {
+      color-scheme: dark;
+      --pc-bg: #090d18;
+      --pc-panel: #111827;
+      --pc-panel-2: #172033;
+      --pc-line: rgba(148,163,184,.13);
+      --pc-muted: #94a3b8;
+      --pc-accent: #818cf8;
+      --pc-accent-2: #6366f1;
+    }
+    body { background: var(--pc-bg); }
+    #home { background:
+      radial-gradient(ellipse at 15% -10%, rgba(99,102,241,.18), transparent 42%),
+      var(--pc-bg) !important; }
+    header {
+      padding: 15px 16px 13px;
+      background: rgba(17,24,39,.94);
+      border-bottom: 1px solid var(--pc-line);
+      gap: 12px;
+    }
+    #myav .av { width: 44px !important; height: 44px !important; border: 2px solid rgba(129,140,248,.55); }
+    #myname { font-size: 17px; letter-spacing: .1px; }
+    #st { margin-top: 3px; color: #a5b4fc; }
+    header > button {
+      width: 42px; height: 42px; border-radius: 14px;
+      background: var(--pc-panel-2); border: 1px solid var(--pc-line);
+      font-size: 17px;
+    }
+    .room-panel {
+      margin: 12px 12px 5px;
+      padding: 13px;
+      border: 1px solid var(--pc-line);
+      border-radius: 18px;
+      background: linear-gradient(135deg, rgba(49,46,129,.28), rgba(17,24,39,.96) 65%);
+      box-shadow: 0 12px 28px rgba(0,0,0,.16);
+      gap: 11px;
+    }
+    .code-row { gap: 7px; }
+    .code-row:first-child { min-height: 34px; }
+    .code-row:first-child > span { flex: 1; color: #cbd5e1; }
+    #mycode { font-size: 15px; letter-spacing: 1.8px; }
+    .code-row button { border-radius: 11px; }
+    .btn-sec { background: #273449; border: 1px solid rgba(148,163,184,.12); }
+    .btn-ok { background: linear-gradient(135deg,#059669,#0f9f82); }
+    #codein {
+      flex: 1 1 150px;
+      min-height: 42px;
+      border-radius: 12px;
+      background: rgba(7,12,24,.75);
+      border-color: rgba(148,163,184,.2);
+    }
+    .main-area { padding: 3px 0 8px; }
+    .sec {
+      padding: 13px 16px 7px;
+      color: #a5b4fc;
+      font-size: 11px;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+    .row {
+      margin: 3px 10px;
+      padding: 12px 11px;
+      border: 1px solid transparent;
+      border-radius: 15px;
+      background: rgba(17,24,39,.62);
+      gap: 11px;
+    }
+    .row:active { background: #1b2540; border-color: rgba(129,140,248,.25); }
+    .row .av { border: 1px solid rgba(148,163,184,.18); }
+    .row .grow b { font-size: 14px; }
+    .row small { margin-top: 4px; color: var(--pc-muted); }
+    .badge { min-width: 23px; text-align: center; background: #6366f1; }
+    .empty {
+      margin: 10px 14px;
+      padding: 26px 20px;
+      border: 1px dashed rgba(148,163,184,.2);
+      border-radius: 16px;
+      background: rgba(17,24,39,.42);
+      line-height: 1.6;
+    }
+    .bottom-nav {
+      padding: 8px 5px max(8px, env(safe-area-inset-bottom));
+      background: rgba(17,24,39,.97);
+      border-top: 1px solid var(--pc-line);
+      box-shadow: 0 -8px 24px rgba(0,0,0,.18);
+    }
+    .bot-btn {
+      padding: 7px 4px 5px;
+      gap: 4px;
+      font-size: 11px;
+      color: #8793a8;
+      border-top: 2px solid transparent;
+    }
+    .bot-btn span:first-child { font-size: 20px; }
+    .bot-btn.active { color: #a5b4fc; border-top-color: #818cf8; }
+    @media (max-width: 380px) {
+      .room-panel { margin-left: 8px; margin-right: 8px; padding: 10px; }
+      .code-row:first-child { flex-wrap: wrap; }
+      .code-row:first-child > span { flex-basis: 100%; }
+      .btn-sec { padding: 7px 9px; }
+    }
+
+  
+
+    /* PeerChat Phase 1: message tools, timestamps, delivery state and reply composer */
+    #chat { background: #090d18; }
+    #chat .bar { background: rgba(17,24,39,.98); border-bottom: 1px solid rgba(148,163,184,.15); }
+    #mbox {
+      background:
+        radial-gradient(circle at 12% 10%, rgba(99,102,241,.07), transparent 32%),
+        #090d18;
+      gap: 9px;
+      padding: 14px 12px 18px;
+    }
+    .msg-wrap { display:flex; flex-direction:column; max-width:84%; min-width:90px; }
+    .msg-wrap.mine { align-self:flex-end; align-items:flex-end; }
+    .msg-wrap.theirs { align-self:flex-start; align-items:flex-start; }
+    .m {
+      max-width:100%; min-width:90px; padding:9px 11px 6px;
+      border-radius:16px; box-shadow:0 3px 10px rgba(0,0,0,.12);
+      line-height:1.42; position:relative;
+    }
+    .m.me { background:linear-gradient(135deg,#5148db,#4338a8); border-bottom-right-radius:5px; }
+    .m.th { background:#1b2638; border:1px solid rgba(148,163,184,.09); border-bottom-left-radius:5px; }
+    .m img { max-width:min(65vw,280px); max-height:300px; object-fit:contain; border-radius:10px; }
+    .msg-meta { display:flex; justify-content:flex-end; align-items:center; gap:6px; margin-top:5px; color:#c7cbe0; font-size:10px; opacity:.82; }
+    .msg-actions { display:flex; gap:5px; margin-top:3px; opacity:.85; }
+    .msg-actions button { background:#202b40; color:#cbd5e1; font-size:11px; padding:4px 7px; border-radius:8px; }
+    .msg-actions button:disabled { opacity:.35; }
+    .reply-quote { border-left:3px solid #a5b4fc; background:rgba(8,12,24,.28); border-radius:7px; padding:6px 8px; margin-bottom:6px; font-size:12px; color:#dbe2ff; }
+    .reply-bar { display:flex; align-items:center; gap:8px; padding:7px 10px; background:#202b40; border-top:1px solid #374151; }
+    .reply-bar .grow { font-size:12px; color:#dbe2ff; overflow:hidden; }
+    .reply-bar button { padding:5px 9px; background:#374151; }
+    .inp { padding-bottom:max(10px, env(safe-area-inset-bottom)); }
+    .inp input.tx { min-height:42px; border-radius:22px; padding-left:15px; }
+    .inp button { min-height:42px; border-radius:22px; }
+    .conn-dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:#f59e0b; margin-right:5px; }
+    .conn-dot.on { background:#10b981; }
+    .conn-dot.off { background:#ef4444; }
+    .local-note { text-align:center; color:#748199; font-size:11px; padding:6px 10px; }
+    @media (max-width:380px) {
+      .msg-wrap { max-width:90%; }
+      .msg-actions button { padding:4px 6px; }
+    }
+
+
+    .ctx-menu{position:fixed;z-index:9999;min-width:190px;background:#182235;border:1px solid #46536a;border-radius:13px;padding:7px;box-shadow:0 14px 38px #0009}
+    .ctx-menu button{display:block;width:100%;text-align:left;background:transparent;padding:11px;border-radius:8px}
+    .ctx-menu button.danger{color:#fca5a5}
+    .selection-bar{display:flex;align-items:center;gap:8px;padding:9px 12px;background:#27344c;border-radius:10px;margin:8px}
+    .row.selected{background:#303f5c;border:1px solid #818cf8;border-radius:10px}
+    .settings-page{padding:16px;overflow:auto}
+    .settings-page .card-box{margin-bottom:12px}
+    .status-item{display:flex;gap:10px;align-items:center;padding:10px;border-bottom:1px solid #263247}
+    .status-thumb{width:62px;height:62px;border-radius:10px;object-fit:cover;background:#263247}
+    .status-media{max-width:100%;max-height:55vh;border-radius:12px}
+    .status-viewer{padding:8px 12px;background:#1d2940;border-radius:9px;margin:5px 0}
+    .friend-section{padding:8px 12px}
+    .friend-chip{display:inline-flex;gap:6px;align-items:center;background:#26344d;border-radius:20px;padding:7px 10px;margin:4px}
+  </style>
+</head>
+<body>
+  <div id="toasts"></div>
+
+  <!-- मुख्य होम स्क्रीन -->
+  <div id="home" style="display:flex; flex-direction:column; height:100vh; width:100%;">
+    <header>
+      <div id="myav"></div>
+      <div class="grow">
+        <b id="myname"></b>
+        <small id="st">Connecting…</small>
+      </div>
+      <button onclick="askNotif()" title="Notifications">🔔</button>
+      <div style="position:relative">
+        <button id="dotsBtn" title="Menu" onclick="event.stopPropagation();toggleMenu()" style="background:none;font-size:22px;padding:4px 8px;line-height:1">⋮</button>
+        <div id="topMenu" class="hid" style="position:absolute;right:0;top:36px;min-width:170px;background:#182235;border:1px solid #46536a;border-radius:13px;padding:7px;box-shadow:0 14px 38px #0009;z-index:60">
+          <button onclick="menuGo('profile')" style="display:block;width:100%;text-align:left;background:transparent;padding:11px;border-radius:8px">👤 प्रोफाइल</button>
+          <button onclick="menuGo('settings')" style="display:block;width:100%;text-align:left;background:transparent;padding:11px;border-radius:8px">⚙️ Settings</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- ऊपर रूम ID और कनेक्ट करने का बार -->
+    <div class="room-panel">
+      <div class="code-row">
+        <span>मेरा कोड: <b id="mycode" style="color:#818cf8;"></b></span>
+        <button class="btn-sec" onclick="copyCode()">कॉपी</button>
+        <button class="btn-sec" onclick="genCustomRoom()">नया ID जनरेट</button>
+      </div>
+      <div class="code-row">
+        <input id="codein" placeholder="दोस्त का कोड या रूम ID डालो" />
+        <button class="btn-ok" onclick="addByCode()">कनेक्ट</button>
+      </div>
+    </div>
+
+    <!-- मुख्य कंटेंट एरिया -->
+    <div class="main-area">
+      <!-- 1. मैसेज टैब -->
+      <div id="pane-chats" class="tab-pane active">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 12px;"><b>Chats</b><button class="btn-sec" onclick="openFriends()">👥 Friend List</button></div>
+        <div id="selectionBar" class="selection-bar hid"></div>
+        <div id="list"></div>
+      </div>
+
+      <!-- 2. स्टेटस टैब -->
+      <div id="pane-status" class="tab-pane">
+        <div class="row" onclick="openStatusSheet()" style="border-bottom:1px solid #1f2937">
+          <div style="position:relative;width:54px;height:54px;flex-shrink:0">
+            <div id="stAv" style="border-radius:50%;padding:2px;border:2px dashed #4f46e5;width:54px;height:54px;display:flex;align-items:center;justify-content:center"></div>
+            <div style="position:absolute;right:-2px;bottom:-2px;width:22px;height:22px;border-radius:50%;background:#10b981;color:#fff;border:2px solid #0b0f19;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px;line-height:1">+</div>
+          </div>
+          <div class="grow"><b>मेरा स्टेटस</b><small id="myStatusDisplay"></small></div>
+        </div>
+        <div id="myStatusItems" style="padding:0 14px"></div>
+        <input type="file" accept="image/*" hidden id="statusPhoto">
+        <input type="file" accept="video/*" hidden id="statusVideo">
+        <div class="sec">दोस्तों के स्टेटस</div>
+        <div id="friendsStatusList"></div>
+      </div>
+
+      <!-- 3. कॉल्स टैब -->
+      <div id="pane-calls" class="tab-pane">
+        <div class="sec">कॉल हिस्ट्री / संपर्क</div>
+        <div id="callsList"></div>
+      </div>
+
+      <!-- 4. प्रोफाइल टैब -->
+      <div id="pane-profile" class="tab-pane">
+        <div style="display:flex;justify-content:flex-start;padding:8px 12px;"><button class="btn-sec" onclick="switchTab('chats')">← <span>मैसेज</span></button></div>
+        <div class="center">
+          <div id="mepv"></div>
+          <br>
+          <label class="lbl">फोटो बदलो<input type="file" accept="image/*" hidden id="mepic"></label>
+          <br><br>
+          <input id="mename" maxlength="24" placeholder="आपका नाम" style="width:100%; max-width:300px;">
+          <br><br>
+          <input id="meabout" maxlength="80" placeholder="About / बायो" style="width:100%; max-width:300px;">
+          <br><br>
+          <button onclick="saveMe()" style="width:100%; max-width:300px;">प्रोफाइल सेव करें</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- नीचे नेविगेशन बार: साफ और एक ही जगह (मैसेज, स्टेटस, कॉल्स, प्रोफाइल) -->
+    <div class="bottom-nav">
+      <button class="bot-btn active" data-tab="chats" onclick="switchTab('chats')">
+        <span>💬</span>
+        <span>मैसेज</span>
+      </button>
+      <button class="bot-btn" data-tab="status" onclick="switchTab('status')">
+        <span>⭕</span>
+        <span>स्टेटस</span>
+      </button>
+      <button class="bot-btn" data-tab="calls" onclick="switchTab('calls')">
+        <span>📞</span>
+        <span>कॉल्स</span>
+      </button>
+      <button class="bot-btn" data-tab="friends" onclick="openFriends()">
+        <span>👥</span>
+        <span>फ्रेंड लिस्ट</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- चैट स्क्रीन ओवरले (नीचे टेक्स्ट और फोटो भेजने का इनपुट बार) -->
+  <div id="chat" class="ov hid">
+    <div class="bar">
+      <button onclick="closeOv('chat')">←</button>
+      <div id="chav" onclick="openProfile(cur)"></div>
+      <div class="grow" onclick="openProfile(cur)">
+        <b id="chname"></b>
+        <small id="chst"></small>
+      </div>
+      <button onclick="startCall(cur,false)" title="Audio Call">📞</button>
+      <button onclick="startCall(cur,true)" title="Video Call">🎥</button>
+    </div>
+    <div id="mbox"></div>
+    <div id="replyBar" class="reply-bar hid">
+      <div class="grow"><b>जवाब दे रहे हैं</b><small id="replyText"></small></div>
+      <button onclick="cancelReply()">✕</button>
+    </div>
+    <div class="inp">
+      <label class="lbl" title="फोटो भेजें">📷<input type="file" accept="image/*" hidden id="pic"></label>
+      <input class="tx" id="txt" placeholder="मैसेज लिखो...">
+      <button onclick="sendText()">भेजें ➤</button>
+    </div>
+  </div>
+
+  <!-- दोस्त की प्रोफाइल ओवरले -->
+  <div id="prof" class="ov hid">
+    <div class="bar">
+      <button onclick="closeOv('prof')">←</button>
+      <b>Profile</b>
+    </div>
+    <div id="pbody"></div>
+  </div>
+
+  <!-- Settings page -->
+  <div id="settings" class="ov hid">
+    <div class="bar"><button onclick="closeOv('settings')">←</button><b>Settings</b></div>
+    <div class="settings-page">
+      <div class="card-box"><h3>Account</h3><p>PeerChat ID: <b id="settingsCode"></b></p><p>लॉगिन पहचान: Unique PeerChat ID</p><small>मोबाइल नंबर और ईमेल अनिवार्य नहीं हैं।</small></div>
+      <div class="card-box"><h3>भाषा / Language</h3><select id="langSel"><option value="hi">हिंदी</option><option value="en">English</option></select><p><small>भाषा बदलने पर ऐप एक बार अपने आप reload होगा।</small></p></div>
+      <div class="card-box"><h3>Status Privacy</h3><select id="statusPrivacy"><option value="everyone">Everyone</option><option value="friends">My Contacts</option></select><p><small>My Contacts चुनने पर सिर्फ accepted friends को स्टेटस भेजा जाएगा।</small></p></div>
+      <div class="card-box"><h3>Chat</h3><p>किसी चैट पर long press करके Reply, Select और Delete विकल्प खोलें।</p></div>
+      <div class="card-box"><button class="red" onclick="toast('Settings इसी डिवाइस पर सेव हैं')">सेटिंग्स सेव</button></div>
+    </div>
+  </div>
+  <div id="friends" class="ov hid">
+    <div class="bar"><button onclick="closeOv('friends')">←</button><b>Friend List</b></div>
+    <div id="friendListBody" style="padding:12px;overflow:auto"></div>
+  </div>
+  <div id="statusViewer" class="ov hid">
+    <div class="bar"><button onclick="closeOv('statusViewer')">←</button><b id="statusViewerTitle">Status</b><span class="grow"></span><button onclick="replyToStatus()">Reply</button></div>
+    <div id="statusViewerBody" class="center" style="padding:16px"></div>
+  </div>
+  <div id="statusSheet" class="hid" onclick="closeStatusSheet()" style="position:fixed;inset:0;background:#0009;z-index:70;display:flex;align-items:flex-end;justify-content:center">
+    <div onclick="event.stopPropagation()" style="background:#111827;width:100%;max-width:480px;border-radius:20px 20px 0 0;padding:18px;display:flex;justify-content:space-around;gap:10px">
+      <button onclick="statusPick('text')" style="width:86px;height:86px;border-radius:50%;font-size:30px;background:#4f46e5">✏️<div style="font-size:11px">टेक्स्ट</div></button>
+      <button onclick="statusPick('photo')" style="width:86px;height:86px;border-radius:50%;font-size:30px;background:#059669">📷<div style="font-size:11px">फोटो</div></button>
+      <button onclick="statusPick('video')" style="width:86px;height:86px;border-radius:50%;font-size:30px;background:#dc2626">🎥<div style="font-size:11px">वीडियो</div></button>
+    </div>
+  </div>
+  <div id="statusText" class="ov hid">
+    <div class="bar"><button onclick="closeOv('statusText')">←</button><b>मेरा स्टेटस</b></div>
+    <div style="padding:16px;display:flex;flex-direction:column;gap:12px">
+      <input id="statusIn" maxlength="300" placeholder="अपना टेक्स्ट स्टेटस लिखें...">
+      <button onclick="saveStatus()">पोस्ट</button>
+      <small>स्टेटस 24 घंटे में अपने आप हटेगा</small>
+    </div>
+  </div>
+  <div id="contextMenu" class="ctx-menu hid"></div>
+
+  <!-- कॉल स्क्रीन -->
+  <div id="callov" class="ov hid">
+    <video id="rv" autoplay playsinline></video>
+    <video id="lv" autoplay muted playsinline></video>
+    <div id="cinfo"></div>
+    <div class="ctl">
+      <button id="mutb" onclick="toggleTrack('audio',this)">🎤</button>
+      <button id="camb" onclick="toggleTrack('video',this)">📷</button>
+      <button class="red" onclick="endCall()">✖</button>
+    </div>
+  </div>
+
+  <!-- इनकमिंग कॉल -->
+  <div id="inc" class="ov hid">
+    <div class="card">
+      <div id="incav"></div>
+      <h3 id="incn"></h3>
+      <p id="inct"></p>
+      <div>
+        <button class="red" onclick="declineCall()">Decline</button>
+        <button class="ok" onclick="acceptCall()">Accept</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const $ = s => document.getElementById(s);
+    const esc = s => String(s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const get = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
+    const genId = () => {
+      const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let s = '';
+      for (let i = 0; i < 8; i++) s += a[Math.floor(Math.random() * a.length)];
+      return s;
+    };
+
+    let me = get('pc_me', null) || { id: genId(), name: '', about: 'Hey! मैं PeerChat use कर रहा हूँ', status: 'उपलब्ध हूँ!', photo: '' };
+    if (!me.name) me.name = 'User ' + me.id.slice(0, 3);
+    if (!me.status) me.status = 'उपलब्ध हूँ!';
+
+    let contacts = get('pc_contacts', {}),
+      store = get('pc_msgs', {}),
+      callsLog = get('pc_calls', []),
+      conns = {},
+      cur = null,
+      pid = null,
+      peer,
+      cc = null,
+      lstream = null,
+      incoming = null,
+      answered = false,
+      waitProf = null,
+      tmpPhoto = me.photo || '';
+
+    Object.keys(store).forEach(peerId => {
+      (store[peerId] || []).forEach(item => {
+        if (!item.id) item.id = 'legacy_' + Math.random().toString(36).slice(2, 10);
+        if (!item.status) item.status = item.m ? 'sent' : 'received';
+      });
+    });
+
+    // IndexedDB stays on this phone. It stores original media blobs separately
+    // from the small LocalStorage message/profile index.
+    const DB_NAME = 'PeerChatLocal';
+    const DB_VERSION = 1;
+    let mediaDB = null;
+    let replyTarget = null;
+    let activeChatRender = 0;
+    let selectedChats = new Set();
+    let activeStatus = null;
+    let statusItems = get('pc_status_items', []);
+    statusItems = (statusItems || []).filter(x => Date.now() - x.ts < 24 * 60 * 60 * 1000);
+    localStorage.setItem('pc_status_items', JSON.stringify(statusItems));
+    let statusPrivacyMode = get('pc_status_privacy', 'everyone');
+    let longPressTimer = null;
+    let longPressFired = false;
+
+    function openMediaDB() {
+      return new Promise((resolve, reject) => {
+        if (!('indexedDB' in window)) return reject(new Error('IndexedDB उपलब्ध नहीं है'));
+        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains('media')) db.createObjectStore('media', { keyPath: 'key' });
+        };
+        req.onsuccess = () => { mediaDB = req.result; resolve(mediaDB); };
+        req.onerror = () => reject(req.error || new Error('डेटाबेस नहीं खुला'));
+      });
+    }
+
+    async function putMedia(key, blob, mime) {
+      const db = mediaDB || await openMediaDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction('media', 'readwrite');
+        tx.objectStore('media').put({ key, blob, mime: mime || blob.type || 'image/jpeg', savedAt: Date.now() });
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error || new Error('मीडिया सेव नहीं हुआ'));
+        tx.onabort = () => reject(tx.error || new Error('मीडिया सेव रद्द हुआ'));
+      });
+    }
+
+    async function getMedia(key) {
+      const db = mediaDB || await openMediaDB();
+      return new Promise((resolve, reject) => {
+        const req = db.transaction('media', 'readonly').objectStore('media').get(key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error || new Error('मीडिया नहीं मिला'));
+      });
+    }
+
+    async function deleteMedia(key) {
+      if (!key) return;
+      const db = mediaDB || await openMediaDB();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction('media', 'readwrite');
+        tx.objectStore('media').delete(key);
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    function makeKey() {
+      return 'media_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 9);
+    }
+
+    function dataUrlToBlob(dataUrl) {
+      const parts = dataUrl.split(',');
+      const mime = (parts[0].match(/:(.*?);/) || [])[1] || 'image/jpeg';
+      const raw = atob(parts[1] || '');
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+      return new Blob([bytes], { type: mime });
+    }
+
+    function blobToDataUrl(blob) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+        r.readAsDataURL(blob);
+      });
+    }
+
+    function save() {
+      try {
+        localStorage.setItem('pc_me', JSON.stringify(me));
+        localStorage.setItem('pc_contacts', JSON.stringify(contacts));
+        const slim = {};
+        Object.keys(store).forEach(k => {
+          slim[k] = store[k].slice(-500).map(x => {
+            const item = { id: x.id, m: x.m, t: x.t, ts: x.ts, status: x.status || 'sent' };
+            if (x.t === 'img') item.mediaKey = x.mediaKey || null;
+            else item.d = x.d;
+            if (x.replyTo) item.replyTo = x.replyTo;
+            return item;
+          });
+        });
+        localStorage.setItem('pc_msgs', JSON.stringify(slim));
+        localStorage.setItem('pc_calls', JSON.stringify(callsLog));
+      } catch (e) {
+        toast('फोन की लोकल स्टोरेज भर गई—बैकअप/कुछ डेटा साफ करना पड़ सकता है');
+      }
+    }
+
+    function av(p, sz) {
+      sz = sz || 44;
+      const st = `width:${sz}px;height:${sz}px;font-size:${sz / 2.2}px`;
+      return p && p.photo
+        ? `<img class="av" style="${st}" src="${p.photo}">`
+        : `<div class="av" style="${st}">${esc((p && p.name || '?')[0]).toUpperCase()}</div>`;
+    }
+
+    var toast = function toast(m) {
+      const d = document.createElement('div');
+      d.className = 'toast';
+      d.textContent = m;
+      $('toasts').appendChild(d);
+      setTimeout(() => d.remove(), 3500);
+    };
+
+    function beep() {
+      try {
+        const a = new (window.AudioContext || webkitAudioContext)(),
+          o = a.createOscillator();
+        o.connect(a.destination);
+        o.frequency.value = 880;
+        o.start();
+        o.stop(a.currentTime + 0.15);
+      } catch (e) {}
+    }
+
+    function notify(t, b) {
+      beep();
+      if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+        try { new Notification(t, { body: b }); } catch (e) {}
+      } else {
+        toast(t + ': ' + b);
+      }
+    }
+
+    function askNotif() {
+      if (!('Notification' in window)) return toast('ये browser notification नहीं देता');
+      Notification.requestPermission().then(p => toast(p === 'granted' ? 'Notification चालू ✓' : 'Notification बंद'));
+    }
+
+    function copyCode() {
+      const code = me.id;
+      if (navigator.clipboard) navigator.clipboard.writeText(code);
+      toast('मेरा कोड कॉपी हो गया: ' + code);
+    }
+
+    function genCustomRoom() {
+      const code = 'ROOM' + Math.floor(1000 + Math.random() * 9000);
+      $('codein').value = code;
+      if (navigator.clipboard) navigator.clipboard.writeText(code);
+      toast('नया रूम ID जनरेट व कॉपी हुआ: ' + code);
+    }
+
+    function resize(f, max, cb) {
+      const r = new FileReader();
+      r.onload = () => {
+        const i = new Image();
+        i.onload = () => {
+          const k = Math.min(1, max / Math.max(i.width, i.height)),
+            c = document.createElement('canvas');
+          c.width = i.width * k;
+          c.height = i.height * k;
+          c.getContext('2d').drawImage(i, 0, 0, c.width, c.height);
+          cb(c.toDataURL('image/jpeg', 0.7));
+        };
+        i.src = r.result;
+      };
+      r.readAsDataURL(f);
+    }
+
+    function ct(id) {
+      return contacts[id] || (contacts[id] = { id, name: id, about: '', status: '', photo: '', friend: false, pending: null, last: 0, unread: 0 });
+    }
+
+    function show(id) { $(id).classList.remove('hid'); }
+    function closeOv(id) {
+      $(id).classList.add('hid');
+      if (id === 'chat') cur = null;
+      if (id === 'prof') pid = null;
+      render();
+    }
+
+    function switchTab(name) {
+      document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+      const pane = $('pane-' + name);
+      if (pane) pane.classList.add('active');
+
+      document.querySelectorAll('.bot-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+
+      if (name === 'profile') loadMeForm();
+      if (name === 'status') renderStatus();
+      if (name === 'calls') renderCalls();
+    }
+
+    function openStatusSheet() { $('statusSheet').classList.remove('hid'); }
+    function closeStatusSheet() { $('statusSheet').classList.add('hid'); }
+    function statusPick(k) {
+      closeStatusSheet();
+      if (k === 'text') { show('statusText'); setTimeout(() => $('statusIn').focus(), 50); }
+      else $(k === 'photo' ? 'statusPhoto' : 'statusVideo').click();
+    }
+    function toggleMenu() { $('topMenu').classList.toggle('hid'); }
+    function menuGo(w) {
+      $('topMenu').classList.add('hid');
+      if (w === 'settings') openSettings(); else switchTab('profile');
+    }
+    document.addEventListener('click', e => { if (!e.target.closest('#topMenu')) $('topMenu').classList.add('hid'); });
+
+    /* ---------- PeerJS ---------- */
+    let idRetry = 0, reconnTimer = null;
+    const ICE = { iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' },
+      { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' }
+    ] };
+    function scheduleReconnect() {
+      clearTimeout(reconnTimer);
+      reconnTimer = setTimeout(() => {
+        if (!peer || peer.destroyed) init();
+        else if (peer.disconnected) { try { peer.reconnect(); } catch (e) { init(); } }
+      }, 3000);
+    }
+    window.addEventListener('online', () => { if (!peer || peer.destroyed || peer.disconnected) scheduleReconnect(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && (!peer || peer.destroyed || peer.disconnected)) scheduleReconnect(); });
+
+    function init() {
+      try { if (peer && !peer.destroyed) peer.destroy(); } catch (e) {}
+      peer = new Peer(me.id, { config: ICE, debug: 0 });
+      peer.on('open', () => { idRetry = 0; $('st').textContent = 'Online'; render(); if (cur) hdr(); });
+      peer.on('connection', setup);
+      peer.on('call', c => {
+        if (!validId(c.peer) || cc || incoming) {
+          try { c.close(); } catch (e) {}
+          if (validId(c.peer)) logCall(c.peer, c.metadata && c.metadata.video ? 'Video' : 'Audio', 'मिस्ड (बिज़ी)');
+          return;
+        }
+        incoming = c;
+        answered = false;
+        c.on('close', () => {
+          if (incoming === c && !answered) {
+            incoming = null;
+            $('inc').classList.add('hid');
+            logCall(c.peer, c.metadata && c.metadata.video ? 'Video' : 'Audio', 'मिस्ड');
+            if ($('pane-calls').classList.contains('active')) renderCalls();
+          }
+        });
+        const p = contacts[c.peer] || { name: String((c.metadata && c.metadata.name) || 'Unknown').slice(0, 40) };
+        $('incav').innerHTML = av(p, 80);
+        $('incn').textContent = p.name;
+        $('inct').textContent = c.metadata && c.metadata.video ? 'Video call' : 'Audio call';
+        show('inc');
+        notify('Incoming call', p.name);
+      });
+      peer.on('disconnected', () => { $('st').textContent = 'Reconnecting…'; render(); if (cur) hdr(); scheduleReconnect(); });
+      peer.on('close', () => { $('st').textContent = 'Reconnecting…'; scheduleReconnect(); });
+      peer.on('error', e => {
+        if (e.type === 'peer-unavailable') toast('कोड नहीं मिला, या सामने वाला offline है');
+        else if (e.type === 'unavailable-id') {
+          // पुरानी session का ID अभी server पर बचा हो सकता है: पहले वही ID दोबारा आज़माओ
+          if (++idRetry <= 6) { $('st').textContent = 'Reconnecting…'; setTimeout(init, 4000); }
+          else { me.id = genId(); save(); location.reload(); }
+        }
+        else if (['network', 'server-error', 'socket-error', 'socket-closed'].includes(e.type)) { $('st').textContent = 'Offline'; scheduleReconnect(); }
+        else toast('Error: ' + e.type);
+      });
+    }
+
+    function validId(id) { return typeof id === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(id); }
+    function setup(n) {
+      if (!validId(n.peer)) { try { n.close(); } catch (e) {} return; }
+      n.on('open', () => {
+        conns[n.peer] = n;
+        render(); if (cur === n.peer) hdr();
+        n.send({ t: 'profile', p: { name: me.name, about: me.about, status: me.status, photo: me.photo } });
+        if(statusVisibleTo(n.peer)) n.send({t:'status',items:statusItems.map(x=>({id:x.id,kind:x.kind,text:x.text||'',data:x.data||'',ts:x.ts}))});
+        render();
+        if (cur === n.peer) hdr();
+      });
+      n.on('data', d => onData(n.peer, d));
+      n.on('close', () => {
+        if (conns[n.peer] === n) delete conns[n.peer];
+        render();
+        if (cur === n.peer) hdr();
+        markPendingForRetry(n.peer);
+      });
+    }
+
+    const pendingConn = {};
+    function connect(id) {
+      if (!validId(id)) return Promise.reject();
+      const c = conns[id];
+      if (c && c.open) return Promise.resolve(c);
+      if (pendingConn[id]) return pendingConn[id];
+      const p = new Promise((ok, no) => {
+        if (!peer || peer.destroyed || peer.disconnected) { scheduleReconnect(); return no(); }
+        const n = peer.connect(id, { reliable: true });
+        setup(n);
+        const fail = () => { clearTimeout(t); try { n.close(); } catch (e) {} no(); };
+        const t = setTimeout(fail, 15000);
+        n.on('open', () => { clearTimeout(t); ok(n); });
+        n.on('error', fail);
+        n.on('close', fail);
+      });
+      pendingConn[id] = p;
+      const done = () => { delete pendingConn[id]; };
+      p.then(done, done);
+      return p;
+    }
+
+    async function send(id, o) {
+      try {
+        const c = await connect(id);
+        c.send(o);
+        return true;
+      } catch (e) {
+        toast('कनेक्ट नहीं हो पाया');
+        return false;
+      }
+    }
+
+    async function addByCode() {
+      const id = $('codein').value.trim().toUpperCase();
+      if (!id) return;
+      if (id === me.id) return toast('ये तो आपका अपना कोड है');
+      ct(id);
+      waitProf = id;
+      try {
+        await connect(id);
+        $('codein').value = '';
+        toast('कनेक्ट हो गया: ' + id);
+      } catch (e) {
+        waitProf = null;
+        toast('कनेक्ट नहीं हो पाया');
+      }
+    }
+
+    const DATA_IMG = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+\/=]+$/;
+    const DATA_MEDIA = /^data:(image\/(png|jpe?g|webp|gif)|video\/(mp4|webm|quicktime|3gpp));base64,[A-Za-z0-9+\/=;:.,-]+$/;
+    const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+    function cleanProfile(p) {
+      p = (p && typeof p === 'object') ? p : {};
+      const o = {};
+      if (typeof p.name === 'string') o.name = p.name.trim().slice(0, 40) || undefined;
+      if (typeof p.about === 'string') o.about = p.about.slice(0, 200);
+      if (typeof p.status === 'string') o.status = p.status.slice(0, 100);
+      o.photo = (typeof p.photo === 'string' && p.photo.length < 600000 && DATA_IMG.test(p.photo)) ? p.photo : '';
+      if (!o.name) delete o.name;
+      return o;
+    }
+    function cleanStatusItems(items) {
+      if (!Array.isArray(items)) return [];
+      const now = Date.now();
+      return items.slice(0, 20).map(x => {
+        if (!x || typeof x !== 'object' || !SAFE_ID.test(String(x.id || ''))) return null;
+        const o = { id: String(x.id), kind: x.kind, text: '', data: '', ts: Number(x.ts) || 0 };
+        if (!['text', 'photo', 'video'].includes(o.kind)) return null;
+        if (o.ts > now) o.ts = now;
+        if (o.kind === 'text') o.text = String(x.text || '').slice(0, 300);
+        else { if (typeof x.data !== 'string' || !DATA_MEDIA.test(x.data)) return null; o.data = x.data; }
+        return o;
+      }).filter(Boolean);
+    }
+    function onData(id, d) {
+      if (!validId(id) || !d || typeof d !== 'object' || typeof d.t !== 'string') return;
+      const c0 = ct(id);
+      if (d.t === 'profile') d = { t: 'profile', p: cleanProfile(d.p) };
+      else if (d.t === 'status') d = { t: 'status', items: cleanStatusItems(d.items) };
+      else if (d.t === 'text' || d.t === 'img') {
+        if (typeof d.d !== 'string' || d.d.length > 8000000) return;
+        if (d.t === 'img' && !DATA_IMG.test(d.d)) return;
+        if (d.t === 'text') d.d = d.d.slice(0, 5000);
+        d = { t: d.t, d: d.d, msgId: SAFE_ID.test(String(d.msgId || '')) ? String(d.msgId) : undefined, replyTo: SAFE_ID.test(String(d.replyTo || '')) ? String(d.replyTo) : undefined };
+      }
+      else if (d.t === 'delete_everyone' || d.t === 'status_view') {
+        d = { t: d.t, msgId: String(d.msgId || ''), statusId: String(d.statusId || '') };
+        if (d.t === 'delete_everyone' && !SAFE_ID.test(d.msgId)) return;
+      }
+      else if (d.t === 'facc') { if (c0.pending !== 'out') return; }
+      else if (!['freq', 'frej'].includes(d.t)) return;
+      onData0(id, d);
+    }
+    function onData0(id, d) {
+      const c = ct(id);
+      if (d.t === 'profile') {
+        Object.assign(c, d.p);
+        if (waitProf === id && !c.last) c.last = Date.now();
+        save();
+        render();
+        if (cur === id) hdr();
+        if (waitProf === id) { waitProf = null; openProfile(id); }
+        else if (pid === id) openProfile(id);
+      } else if (d.t === 'delete_everyone') {
+        const arr = store[id] || [];
+        const ix = arr.findIndex(x => x.id === d.msgId);
+        if (ix >= 0) { const gone = arr.splice(ix, 1)[0]; if (gone.mediaKey) deleteMedia(gone.mediaKey).catch(()=>{}); save(); if (cur === id) drawMsgs(); render(); }
+      } else if (d.t === 'status_view') {
+        statusItems.forEach(x=>{if(x.id===d.statusId){x.views=x.views||[];if(!x.views.includes(id))x.views.push(id);}});save();
+      } else if (d.t === 'status') {
+        const now = Date.now();
+        c.statusItems = (d.items || []).filter(x => now - x.ts < 86400000);
+        c.status = c.statusItems.length ? 'नया स्टेटस' : '';
+        save(); renderStatus();
+      } else if (d.t === 'text' || d.t === 'img') {
+        receiveMessage(id, d).catch(() => toast('मैसेज आया, लेकिन मीडिया लोकल सेव नहीं हो पाया'));
+        return;
+        c.last = Date.now();
+        if (cur !== id || document.hidden) {
+          c.unread = (c.unread || 0) + 1;
+          notify(c.name, d.t === 'img' ? '📷 Photo' : d.d);
+        }
+        save();
+        render();
+        if (cur === id) drawMsgs();
+      } else if (d.t === 'freq') {
+        c.last = Date.now();
+        if (c.friend || c.pending === 'out') {
+          c.friend = true;
+          c.pending = null;
+          send(id, { t: 'facc' });
+          toast(c.name + ' अब आपका दोस्त है 🎉');
+        } else {
+          c.pending = 'in';
+          notify('Friend request', c.name + ' दोस्त बनना चाहता है');
+        }
+        save();
+        render();
+        if (pid === id) openProfile(id);
+      } else if (d.t === 'facc') {
+        c.friend = true;
+        c.pending = null;
+        save();
+        render();
+        toast(c.name + ' अब आपका दोस्त है 🎉');
+        if (pid === id) openProfile(id);
+      } else if (d.t === 'frej') {
+        c.pending = null;
+        save();
+        render();
+        if (pid === id) openProfile(id);
+      }
+    }
+
+    async function receiveMessage(id, d) {
+      const c = ct(id);
+      const item = { id: d.msgId || makeKey(), m: 0, t: d.t, ts: Date.now(), status: 'received' };
+      if (d.t === 'img') {
+        const blob = dataUrlToBlob(d.d);
+        item.mediaKey = makeKey();
+        await putMedia(item.mediaKey, blob, blob.type);
+      } else {
+        item.d = d.d;
+      }
+      if (d.replyTo) item.replyTo = d.replyTo;
+      (store[id] = store[id] || []).push(item);
+      c.last = item.ts;
+      if (cur !== id || document.hidden) {
+        c.unread = (c.unread || 0) + 1;
+        notify(c.name, d.t === 'img' ? '📷 Photo' : d.d);
+      }
+      save();
+      render();
+      if (cur === id) drawMsgs();
+    }
+
+    function sendReq(id) { const c = ct(id); c.pending = 'out'; save(); send(id, { t: 'freq' }); openProfile(id); render(); }
+    function accept(id) { const c = ct(id); c.friend = true; c.pending = null; save(); send(id, { t: 'facc' }); openProfile(id); render(); }
+    function reject(id) { ct(id).pending = null; save(); send(id, { t: 'frej' }); openProfile(id); render(); }
+
+    /* ---------- Screens ---------- */
+    function render() {
+      $('myav').innerHTML = av(me, 40);
+      $('myname').textContent = me.name;
+      $('mycode').textContent = me.id;
+
+      const all = Object.values(contacts).filter(c => c.last || c.friend || c.pending).sort((a, b) => (b.last || 0) - (a.last || 0));
+      const reqs = all.filter(c => c.pending === 'in'),
+        rest = all.filter(c => c.pending !== 'in');
+
+      let h = reqs.length ? '<div class="sec">Friend Requests</div>' + reqs.map(row).join('') : '';
+      h += '<div class="sec">Chats</div>' + (rest.map(row).join('') || '<p class="empty">अभी कोई चैट नहीं है। ऊपर दोस्त का कोड डालकर कनेक्ट करें।</p>');
+      $('list').innerHTML = h;
+      renderSelection();
+      renderStatus();
+    }
+
+    function row(c) {
+      const l = (store[c.id] || []).slice(-1)[0],
+        on = conns[c.id] && conns[c.id].open;
+      return `<div class="row ${selectedChats.has(c.id)?'selected':''}" onclick="chatRowClick('${c.id}')" oncontextmenu="event.preventDefault();openChatMenu('${c.id}',event.clientX,event.clientY)" ontouchstart="startLongPress('chat','${c.id}',event.touches[0].clientX,event.touches[0].clientY)" ontouchend="cancelLongPress()">
+        <div class="avw" onclick="event.stopPropagation();openProfile('${c.id}')">${av(c, 48)}${on ? '<i class="dot"></i>' : ''}</div>
+        <div class="grow"><b>${esc(c.name)}${c.friend ? ' ✓' : ''}</b>
+        <small>${c.pending === 'in' ? 'दोस्ती की रिक्वेस्ट' : l ? (l.t === 'img' ? '📷 Photo' : esc(l.d)) : 'Tap करके मैसेज करो'}</small></div>
+        ${c.unread ? `<span class="badge">${c.unread}</span>` : ''}
+      </div>`;
+    }
+
+    function renderStatus() {
+      if ($('stAv')) $('stAv').innerHTML = av(me, 46);
+      const now = Date.now();
+      statusItems = (statusItems || []).filter(x => now - x.ts < 86400000);
+      localStorage.setItem('pc_status_items', JSON.stringify(statusItems));
+      $('myStatusDisplay').textContent = statusItems.length ? `${statusItems.length} active status • 24 घंटे में expire` : 'टैप करके अपना स्टेटस लगाएँ';
+      $('myStatusItems').innerHTML = statusItems.map((x,i)=>`<div class="status-item"><span>${x.kind==='video'?'🎥':x.kind==='photo'?'📷':'📝'}</span><div class="grow"><b>${x.kind==='text'?esc(x.text):x.kind==='video'?'वीडियो स्टेटस':'फोटो स्टेटस'}</b><small>${new Date(x.ts).toLocaleString()} • ${(x.views||[]).length} views</small></div><button onclick="showStatusViews(${i})">Views</button><button class="red" onclick="deleteMyStatus(${i})">Delete</button></div>`).join('');
+      const all = Object.values(contacts).filter(c => (c.statusItems || []).some(x => now - x.ts < 86400000) || c.status);
+      $('friendsStatusList').innerHTML = all.length ? all.map(c => `<div class="row" onclick="viewFriendStatus('${c.id}')"><div style="border-radius:50%;padding:2px;border:3px solid ${(c.statusItems||[]).length ? '#10b981' : '#4b5563'};display:flex;flex-shrink:0">${av(c,44)}</div><div class="grow"><b>${esc(c.name)}</b><small>${(c.statusItems||[]).length ? 'नया फोटो / वीडियो / टेक्स्ट स्टेटस' : esc(c.status)}</small></div></div>`).join('') : '<p class="empty">अभी किसी दोस्त का स्टेटस नहीं है।</p>';
+    }
+
+    function statusVisibleTo(id){return statusPrivacyMode==='friends' ? !!ct(id).friend : true;}
+    function broadcastStatus() {
+      const payload = statusItems.map(x => ({id:x.id,kind:x.kind,text:x.text||'',data:x.data||'',ts:x.ts}));
+      Object.entries(conns).forEach(([id,c]) => { if (c.open && statusVisibleTo(id)) c.send({t:'status',items:payload}); });
+    }
+    function saveStatus() {
+      const v = $('statusIn').value.trim();
+      if (!v) return;
+      statusItems.push({id:makeKey(),kind:'text',text:v,ts:Date.now(),views:[]});
+      $('statusIn').value=''; save(); broadcastStatus(); renderStatus(); toast('स्टेटस पोस्ट हो गया • 24 घंटे'); closeOv('statusText');
+    }
+    async function addMediaStatus(file, kind) {
+      if (!file) return;
+      if (file.size > 8*1024*1024) return toast('अभी इस Peer-to-Peer संस्करण में 8 MB तक की स्टेटस फाइल रखें');
+      if (kind==='video') {
+        const url=URL.createObjectURL(file);
+        const video=document.createElement('video'); video.preload='metadata'; video.src=url;
+        await new Promise(resolve=>{video.onloadedmetadata=resolve;video.onerror=resolve;});
+        const duration=video.duration; URL.revokeObjectURL(url);
+        if (!Number.isFinite(duration) || duration>30) return toast('वीडियो 30 सेकंड या उससे कम होना चाहिए');
+      }
+      const reader=new FileReader();
+      reader.onload=()=>{
+        const data=reader.result;
+        statusItems.push({id:makeKey(),kind:kind==='video'?'video':'photo',data,ts:Date.now(),views:[]});
+        save(); broadcastStatus(); renderStatus(); toast('मीडिया स्टेटस पोस्ट हो गया');
+      };
+      reader.onerror=()=>toast('फाइल पढ़ी नहीं जा सकी'); reader.readAsDataURL(file);
+    }
+    $('statusPhoto').onchange=e=>{if(e.target.files[0]) addMediaStatus(e.target.files[0],'photo');e.target.value='';};
+    $('statusVideo').onchange=e=>{if(e.target.files[0]) addMediaStatus(e.target.files[0],'video');e.target.value='';};
+    function deleteMyStatus(i){if(!confirm('यह स्टेटस हटाएँ?'))return;statusItems.splice(i,1);save();broadcastStatus();renderStatus();}
+    function showStatusViews(i){const ids=(statusItems[i]&&statusItems[i].views)||[];const names=ids.map(id=>(contacts[id]&&contacts[id].name)||id);alert(names.length?'इस स्टेटस को देखा: \n'+names.join('\n'):'अभी किसी ने यह स्टेटस नहीं देखा।');}
+    function viewFriendStatus(id){const c=ct(id), items=(c.statusItems||[]).filter(x=>Date.now()-x.ts<86400000);if(!items.length)return toast(c.status||'कोई active status नहीं');activeStatus={owner:id,item:items[0]};$('statusViewerTitle').textContent=c.name+' का Status';const x=items[0];$('statusViewerBody').innerHTML=x.kind==='photo'?`<img class="status-media" src="${x.data}">`:x.kind==='video'?`<video class="status-media" src="${x.data}" controls autoplay playsinline></video>`:`<h2>${esc(x.text||c.status)}</h2>`;show('statusViewer');send(id,{t:'status_view',statusId:x.id});}
+    function replyToStatus(){if(!activeStatus)return;const c=ct(activeStatus.owner);closeOv('statusViewer');openChat(activeStatus.owner);$('txt').value='Status का जवाब: ';$('txt').focus();}
+
+    function logCall(id, type, dir) {
+      callsLog.unshift({ id, type, dir, ts: Date.now() });
+      if (callsLog.length > 30) callsLog.pop();
+      save();
+    }
+
+    function renderCalls() {
+      if (!callsLog.length) {
+        $('callsList').innerHTML = '<p class="empty">अभी कोई कॉल रिकॉर्ड नहीं है।</p>';
+        return;
+      }
+      $('callsList').innerHTML = callsLog.map(l => {
+        const c = contacts[l.id] || { name: l.id };
+        const t = new Date(l.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        return `<div class="row" onclick="startCall('${l.id}', ${l.type === 'Video'})">
+          ${av(c, 42)}
+          <div class="grow"><b>${esc(c.name)}</b><small>${l.dir} • ${l.type} Call • ${t}</small></div>
+          <span>${l.type === 'Video' ? '🎥' : '📞'}</span>
+        </div>`;
+      }).join('');
+    }
+
+    function openChat(id) {
+      $('prof').classList.add('hid');
+      pid = null;
+      cur = id;
+      ct(id).unread = 0;
+      cancelReply();
+      save();
+      show('chat');
+      hdr();
+      drawMsgs();
+      render();
+    }
+
+    function hdr() {
+      if (!cur) return;
+      const c = ct(cur), on = conns[cur] && conns[cur].open;
+      $('chav').innerHTML = av(c, 40);
+      $('chname').textContent = c.name;
+      $('chst').innerHTML = `<span class="conn-dot ${on ? 'on' : 'off'}"></span>${on ? 'ऑनलाइन • कनेक्टेड' : 'ऑफलाइन • मैसेज लोकल सेव होगा'}`;
+    }
+
+    function shortText(x) {
+      if (!x) return '';
+      return x.t === 'img' ? '📷 फोटो' : String(x.d || '').slice(0, 90);
+    }
+
+    function timeLabel(ts) {
+      try { return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+      catch (e) { return ''; }
+    }
+
+    function quoteFor(x) {
+      if (!x.replyTo) return '';
+      const original = (store[cur] || []).find(y => y.id === x.replyTo);
+      return original ? `<div class="reply-quote"><b>${original.m ? 'आप' : esc(ct(cur).name)}</b><br>${esc(shortText(original))}</div>` : '';
+    }
+
+    async function drawMsgs() {
+      if (!cur) return;
+      const chatId = cur;
+      const renderId = ++activeChatRender;
+      const b = $('mbox');
+      b.innerHTML = '<div class="local-note">🔒 चैट इस फोन पर लोकल सेव होती है</div>';
+      const messages = (store[chatId] || []).slice();
+      const fragments = [];
+      for (const x of messages) {
+        let body = '';
+        if (x.t === 'img') {
+          try {
+            const media = x.mediaKey ? await getMedia(x.mediaKey) : null;
+            if (media && media.blob) {
+              const url = await blobToDataUrl(media.blob);
+              body = `<img src="${url}" alt="भेजी गई फोटो" loading="lazy">`;
+            } else {
+              body = '<span>📷 फोटो उपलब्ध नहीं (पुराने संस्करण में सेव नहीं हुई थी)</span>';
+            }
+          } catch (e) {
+            body = '<span>📷 फोटो लोड नहीं हो पाई</span>';
+          }
+        } else {
+          body = esc(x.d);
+        }
+        const status = x.m ? (x.status === 'failed' ? 'भेजा नहीं गया' : x.status === 'sent' ? '✓ लोकल सेव' : '◷ भेज रहे हैं') : 'प्राप्त';
+        fragments.push(`<div class="msg-wrap ${x.m ? 'mine' : 'theirs'}">
+          <div class="m ${x.m ? 'me' : 'th'}" data-mid="${esc(x.id || '')}" oncontextmenu="event.preventDefault();messageMenu('${x.id}',event.clientX,event.clientY)" ontouchstart="startLongPress('message','${x.id}',event.touches[0].clientX,event.touches[0].clientY)" ontouchend="cancelLongPress()">
+            ${quoteFor(x)}<div class="msg-body">${body}</div>
+            <div class="msg-meta"><span>${timeLabel(x.ts)}</span><span>${status}</span></div>
+          </div>
+
+        </div>`);
+      }
+      if (renderId !== activeChatRender || cur !== chatId) return;
+      b.innerHTML = '<div class="local-note">🔒 चैट इस फोन पर लोकल सेव होती है</div>' + fragments.join('');
+      b.scrollTop = b.scrollHeight;
+    }
+
+    function findMessage(id) {
+      return (store[cur] || []).find(x => x.id === id);
+    }
+
+    async function copyMessage(id) {
+      const x = findMessage(id);
+      if (!x || x.t !== 'text') return;
+      try {
+        await navigator.clipboard.writeText(x.d);
+        toast('मैसेज कॉपी हो गया');
+      } catch (e) {
+        toast('कॉपी की अनुमति नहीं मिली');
+      }
+    }
+
+    function replyMessage(id) {
+      const x = findMessage(id);
+      if (!x) return;
+      replyTarget = id;
+      $('replyText').textContent = shortText(x);
+      $('replyBar').classList.remove('hid');
+      $('txt').focus();
+    }
+
+    function cancelReply() {
+      replyTarget = null;
+      if ($('replyBar')) $('replyBar').classList.add('hid');
+    }
+
+    async function deleteMessage(id, everyone=false) {
+      if (!cur) return;
+      const arr=store[cur]||[], index=arr.findIndex(x=>x.id===id); if(index<0)return;
+      const item=arr[index];
+      if(everyone){if(!item.m)return toast('सिर्फ आपके भेजे मैसेज पर Delete for Everyone उपलब्ध है');if(!confirm('यह मैसेज दोनों तरफ से हटाने की कोशिश करें? सामने वाला offline हो तो हटना बाद में sync नहीं होगा।'))return;send(cur,{t:'delete_everyone',msgId:id});}
+      else if(!confirm('यह मैसेज सिर्फ आपके फोन से हटाएँ?'))return;
+      arr.splice(index,1); if(item.mediaKey)try{await deleteMedia(item.mediaKey)}catch(e){}
+      if(replyTarget===id)cancelReply();save();hideContext();drawMsgs();render();toast(everyone?'Delete for Everyone अनुरोध भेजा गया':'मैसेज इस फोन से डिलीट हो गया');
+    }
+    function hideContext(){ $('contextMenu').classList.add('hid'); }
+    function showContext(x,y,items){const m=$('contextMenu');m.innerHTML=items.map(it=>`<button class="${it.danger?'danger':''}" onclick="${it.action};hideContext()">${it.label}</button>`).join('');m.style.left=Math.max(8,Math.min(x,innerWidth-205))+'px';m.style.top=Math.max(8,Math.min(y,innerHeight-220))+'px';m.classList.remove('hid');}
+    function messageMenu(id,x,y){const item=findMessage(id);if(!item)return;const actions=[{label:'↩ Reply',action:`replyMessage('${id}')`}];if(item.t==='text')actions.push({label:'Copy',action:`copyMessage('${id}')`});if(item.m&&item.status==='failed')actions.push({label:'Retry',action:`retryMessage('${id}')`});actions.push({label:'🗑 Delete for Me',danger:true,action:`deleteMessage('${id}',false)`});if(item.m)actions.push({label:'🗑 Delete for Everyone',danger:true,action:`deleteMessage('${id}',true)`});showContext(x,y,actions);}
+    function openChatMenu(id,x,y){const c=ct(id);showContext(x,y,[{label:'↩ Open Chat',action:`openChat('${id}')`},{label:selectedChats.has(id)?'✓ Unselect':'☑ Select Chat',action:`toggleChatSelect('${id}')`},{label:'🗑 Delete Chat for Me',danger:true,action:`deleteChatLocal('${id}')`}]);}
+    function toggleChatSelect(id){if(selectedChats.has(id))selectedChats.delete(id);else selectedChats.add(id);render();}
+    function renderSelection(){const b=$('selectionBar');if(!selectedChats.size){b.classList.add('hid');return;}b.classList.remove('hid');b.innerHTML=`<b>${selectedChats.size} selected</b><button onclick="selectAllChats()">Select All</button><button class="red" onclick="deleteSelectedChats()">Delete</button><button onclick="clearSelection()">Cancel</button>`;}
+    function selectAllChats(){Object.values(contacts).filter(c=>c.last||c.friend||c.pending).forEach(c=>selectedChats.add(c.id));render();}
+    function clearSelection(){selectedChats.clear();render();}
+    async function deleteChatLocal(id){if(!confirm('यह चैट और इसके मैसेज सिर्फ इस डिवाइस से हटाएँ?'))return;for(const x of (store[id]||[]))if(x.mediaKey)try{await deleteMedia(x.mediaKey)}catch(e){}delete store[id];const c=contacts[id];if(c){c.last=0;c.unread=0;}selectedChats.delete(id);save();hideContext();render();if(cur===id)closeOv('chat');}
+    async function deleteSelectedChats(){if(!selectedChats.size||!confirm(`${selectedChats.size} चैट इस डिवाइस से हटाएँ?`))return;for(const id of [...selectedChats]){for(const x of(store[id]||[]))if(x.mediaKey)try{await deleteMedia(x.mediaKey)}catch(e){}delete store[id];if(contacts[id]){contacts[id].last=0;contacts[id].unread=0;}}selectedChats.clear();save();render();}
+
+    async function deliverMessage(id, item) {
+      const payload = { t: item.t, msgId: item.id };
+      if (item.t === 'text') payload.d = item.d;
+      if (item.t === 'img') {
+        const media = item.mediaKey ? await getMedia(item.mediaKey) : null;
+        if (!media || !media.blob) throw new Error('फोटो लोकल स्टोरेज में नहीं मिली');
+        payload.d = await blobToDataUrl(media.blob);
+      }
+      if (item.replyTo) payload.replyTo = item.replyTo;
+      const ok = await send(id, payload);
+      item.status = ok ? 'sent' : 'failed';
+      save();
+      if (cur === id) drawMsgs();
+      render();
+      return ok;
+    }
+
+    async function retryMessage(id) {
+      if (!cur) return;
+      const item = findMessage(id);
+      if (!item || !item.m || item.status !== 'failed') return;
+      item.status = 'sending';
+      save();
+      drawMsgs();
+      await deliverMessage(cur, item);
+    }
+
+    async function markPendingForRetry(id) {
+      const pending = (store[id] || []).filter(x => x.m && x.status === 'failed');
+      for (const item of pending) await deliverMessage(id, item);
+    }
+
+    async function push(t, d) {
+      if (!cur) return;
+      const item = { id: makeKey(), m: 1, t, ts: Date.now(), status: 'sending' };
+      if (t === 'img') {
+        item.mediaKey = makeKey();
+        await putMedia(item.mediaKey, dataUrlToBlob(d), 'image/jpeg');
+      } else {
+        item.d = d;
+      }
+      if (replyTarget) item.replyTo = replyTarget;
+      (store[cur] = store[cur] || []).push(item);
+      ct(cur).last = item.ts;
+      cancelReply();
+      save();
+      drawMsgs();
+      render();
+      await deliverMessage(cur, item);
+    }
+
+    function sendText() {
+      const v = $('txt').value.trim();
+      if (v && cur) {
+        $('txt').value = '';
+        push('text', v);
+      }
+    }
+
+    $('txt').addEventListener('keydown', e => { if (e.key === 'Enter') sendText(); });
+    $('pic').onchange = e => {
+      const f = e.target.files[0];
+      if (f && cur) resize(f, 1000, u => push('img', u).catch(() => toast('फोटो फोन में सेव नहीं हो पाई')));
+      e.target.value = '';
+    };
+
+    function openSettings(){ $('langSel').value=LANG;  $('settingsCode').textContent=me.id; $('statusPrivacy').value=statusPrivacyMode; show('settings'); }
+    $('statusPrivacy').onchange=e=>{statusPrivacyMode=e.target.value;localStorage.setItem('pc_status_privacy',statusPrivacyMode);toast('Status privacy सेव हो गई');};
+    function openFriends(){const friends=Object.values(contacts).filter(c=>c.friend);$('friendListBody').innerHTML=friends.length?friends.map(c=>`<div class="row" onclick="openChat('${c.id}')">${av(c,44)}<div class="grow"><b>${esc(c.name)}</b><small>${esc(c.id)}</small></div><button onclick="event.stopPropagation();openProfile('${c.id}')">Profile</button></div>`).join(''):'<p class="empty">अभी Friend List खाली है। Unique PeerChat ID डालकर दोस्ती की रिक्वेस्ट भेजें।</p>';show('friends');}
+    function startLongPress(type,id,x,y){longPressFired=false;clearTimeout(longPressTimer);longPressTimer=setTimeout(()=>{longPressFired=true;if(type==='chat')openChatMenu(id,x,y);else messageMenu(id,x,y);},550);}
+    function chatRowClick(id){if(longPressFired){longPressFired=false;return;} if(selectedChats.size)toggleChatSelect(id);else openChat(id);}
+    function cancelLongPress(){clearTimeout(longPressTimer);}
+    document.addEventListener('click',e=>{if(!e.target.closest('#contextMenu'))hideContext();});
+
+    function openProfile(id) {
+      pid = id;
+      const c = ct(id), on = conns[id] && conns[id].open;
+      const fb = c.friend ? '<button class="ok" disabled>✓ Friends</button>'
+        : c.pending === 'out' ? '<button disabled>Request भेजी गई…</button>'
+        : c.pending === 'in' ? `<button class="ok" onclick="accept('${id}')">Accept</button><button class="red" onclick="reject('${id}')">Decline</button>`
+        : `<button onclick="sendReq('${id}')">➕ Friend Request भेजो</button>`;
+      $('pbody').innerHTML = `<div class="center">${av(c, 120)}<h2>${esc(c.name)}</h2><p>${esc(c.about)}</p><small>कोड: ${id} • ${on ? 'online' : 'offline'}</small></div>
+        <div class="acts">
+          <button onclick="openChat('${id}')">💬<span>Message</span></button>
+          <button onclick="startCall('${id}',false)">📞<span>Audio</span></button>
+          <button onclick="startCall('${id}',true)">🎥<span>Video</span></button>
+        </div>
+        <div class="fr">${fb}</div>`;
+      show('prof');
+    }
+
+    function loadMeForm() {
+      tmpPhoto = me.photo || '';
+      $('mepv').innerHTML = av(me, 100);
+      $('mename').value = me.name;
+      $('meabout').value = me.about;
+    }
+
+    $('mepic').onchange = e => {
+      const f = e.target.files[0];
+      if (f) resize(f, 300, u => { tmpPhoto = u; $('mepv').innerHTML = av({ photo: u }, 100); });
+    };
+
+    function saveMe() {
+      me.name = $('mename').value.trim() || me.name;
+      me.about = $('meabout').value;
+      me.photo = tmpPhoto;
+      save();
+      Object.values(conns).forEach(c => c.open && c.send({ t: 'profile', p: { name: me.name, about: me.about, status: me.status, photo: me.photo } }));
+      render();
+      toast('प्रोफाइल सेव हो गई ✓');
+    }
+
+    /* ---------- Calls ---------- */
+    async function media(video) {
+      try {
+        return await navigator.mediaDevices.getUserMedia({ audio: true, video: !!video });
+      } catch (e) {
+        toast('Mic/Camera की permission चाहिए (HTTPS या localhost पर खोलो)');
+        return null;
+      }
+    }
+
+    async function startCall(id, video) {
+      if (cc || incoming) return toast('पहले से कॉल चल रही है');
+      lstream = await media(video);
+      if (!lstream) return;
+      logCall(id, video ? 'Video' : 'Audio', 'आउटगोइंग');
+      const c = peer.call(id, lstream, { metadata: { video, name: me.name } });
+      showCall(id, video);
+      attach(c);
+    }
+
+    function attach(c) {
+      cc = c;
+      c.on('stream', s => { $('rv').srcObject = s; });
+      c.on('close', () => { if (cc === c) endCall(); });
+      c.on('error', () => { if (cc === c) endCall(); });
+    }
+
+    function showCall(id, video) {
+      $('cinfo').innerHTML = av(contacts[id], 90) + '<h3>' + esc((contacts[id] || {}).name || id) + '</h3>';
+      $('lv').srcObject = lstream;
+      $('lv').classList.toggle('hid', !video);
+      $('camb').classList.toggle('hid', !video);
+      show('callov');
+    }
+
+    async function acceptCall() {
+      const c = incoming;
+      if (!c) return;
+      const v = c.metadata && c.metadata.video;
+      answered = true;
+      incoming = null;
+      $('inc').classList.add('hid');
+      lstream = await media(v);
+      if (!lstream) { c.close(); return; }
+      logCall(c.peer, v ? 'Video' : 'Audio', 'इनकमिंग');
+      c.answer(lstream);
+      attach(c);
+      showCall(c.peer, v);
+    }
+
+    function declineCall() {
+      const c = incoming;
+      answered = true;
+      incoming = null;
+      if (c) {
+        logCall(c.peer, c.metadata && c.metadata.video ? 'Video' : 'Audio', 'अस्वीकृत');
+        try { c.close(); } catch (e) {}
+      }
+      $('inc').classList.add('hid');
+    }
+
+    function toggleTrack(k, b) {
+      if (!lstream) return;
+      const t = (k === 'audio' ? lstream.getAudioTracks() : lstream.getVideoTracks())[0];
+      if (t) {
+        t.enabled = !t.enabled;
+        b.style.opacity = t.enabled ? 1 : 0.4;
+      }
+    }
+
+    function endCall() {
+      const c = cc;
+      cc = null;
+      if (c) try { c.close(); } catch (e) {}
+      if (lstream) {
+        lstream.getTracks().forEach(t => t.stop());
+        lstream = null;
+      }
+      $('rv').srcObject = null;
+      $('lv').srcObject = null;
+      $('callov').classList.add('hid');
+    }
+
+
+    /* ---------- Language (Hindi / English) ---------- */
+    const LANG = localStorage.getItem('pc_lang') === 'en' ? 'en' : 'hi';
+    const EN_MAP = {"दोस्ती की रिक्वेस्ट": "Friend request", "करके मैसेज करो": "to send a message", "ऑनलाइन • कनेक्टेड": "Online • Connected", "ऑफलाइन • मैसेज लोकल सेव होगा": "Offline • Messages will be saved locally", "यह मैसेज दोनों तरफ से हटाने की कोशिश करें? सामने वाला offline हो तो हटना बाद में sync नहीं होगा।": "Try to delete this message for both sides? If the other person is offline, it will not be removed later.", "नया फोटो / वीडियो / टेक्स्ट स्टेटस": "New photo / video / text status", "वीडियो स्टेटस": "Video status", "फोटो स्टेटस": "Photo status", "अभी कोई चैट नहीं है। ऊपर दोस्त का कोड डालकर कनेक्ट करें।": "No chats yet. Enter a friend's code above to connect.", "अभी Friend List खाली है। Unique PeerChat ID डालकर दोस्ती की रिक्वेस्ट भेजें।": "Your friend list is empty. Enter a unique PeerChat ID to send a friend request.", "फोटो उपलब्ध नहीं (पुराने संस्करण में सेव नहीं हुई थी)": "Photo unavailable (not saved in the old version)", "किसी चैट पर long press करके Reply, Select और Delete विकल्प खोलें।": "Long press on any chat to open Reply, Select and Delete options.", "भेजो": "Send", "चुनने पर सिर्फ accepted friends को स्टेटस भेजा जाएगा।": "selected, status is sent only to accepted friends.", "चैट इस फोन पर लोकल सेव होती है": "Chats are saved locally on this phone", "फोन की लोकल स्टोरेज भर गई—बैकअप/कुछ डेटा साफ करना पड़ सकता है": "Local storage is full — you may need to back up or clear some data", "अभी इस Peer-to-Peer संस्करण में 8 MB तक की स्टेटस फाइल रखें": "In this peer-to-peer version, keep status files under 8 MB", "की permission चाहिए (HTTPS या localhost पर खोलो)": "permission is needed (open on HTTPS or localhost)", "वीडियो अधिकतम 30 सेकंड • स्टेटस 24 घंटे में अपने आप हटेगा": "Video up to 30 seconds • Status is removed automatically after 24 hours", "24 घंटे में expire": "expires in 24 hours", "सिर्फ आपके भेजे मैसेज पर Delete for Everyone उपलब्ध है": "Delete for Everyone is available only for messages you sent", "भेजी गई फोटो": "Sent photo", "IndexedDB उपलब्ध नहीं—फोटो स्टोरेज सीमित हो सकती है": "IndexedDB unavailable — photo storage may be limited", "अभी कोई कॉल रिकॉर्ड नहीं है।": "No call records yet.", "यह चैट और इसके मैसेज सिर्फ इस डिवाइस से हटाएँ?": "Delete this chat and its messages from this device only?", "मैसेज आया, लेकिन मीडिया लोकल सेव नहीं हो पाया": "Message received, but the media could not be saved locally", "चैट इस डिवाइस से हटाएँ?": "chats from this device?", "Request भेजी गई…": "Request sent…", "कोड:": "Code:", "Settings इसी डिवाइस पर सेव हैं": "Settings are saved on this device", "कोड नहीं मिला, या सामने वाला offline है": "Code not found, or the other person is offline", "मोबाइल नंबर और ईमेल अनिवार्य नहीं हैं।": "Mobile number and email are not required.", "वीडियो 30 सेकंड या उससे कम होना चाहिए": "Video must be 30 seconds or less", "फोटो लोड नहीं हो पाई": "Photo could not be loaded", "Delete for Everyone अनुरोध भेजा गया": "Delete for Everyone request sent", "फोन की लोकल मीडिया स्टोरेज तैयार ✓": "Local media storage ready ✓", "ये browser notification नहीं देता": "This browser does not support notifications", "यह मैसेज सिर्फ आपके फोन से हटाएँ?": "Delete this message from your phone only?", "अभी किसी दोस्त का स्टेटस नहीं है।": "No friend has a status right now.", "Hey! मैं PeerChat use कर रहा हूँ": "Hey! I am using PeerChat", "अभी किसी ने यह स्टेटस नहीं देखा।": "Nobody has seen this status yet.", "फोटो लोकल स्टोरेज में नहीं मिली": "Photo not found in local storage", "लॉगिन पहचान: Unique PeerChat ID": "Login identity: Unique PeerChat ID", "स्टेटस पोस्ट हो गया": "Status posted", "अपना टेक्स्ट स्टेटस लिखें...": "Write your text status...", "मैसेज इस फोन से डिलीट हो गया": "Message deleted from this phone", "फोटो फोन में सेव नहीं हो पाई": "Photo could not be saved on the phone", "नया रूम ID जनरेट व कॉपी हुआ:": "New room ID generated and copied:", "दोस्त का कोड या रूम ID डालो": "Enter a friend's code or room ID", "मीडिया स्टेटस पोस्ट हो गया": "Media status posted", "कॉपी की अनुमति नहीं मिली": "Copy permission denied", "सेव हो गई": "saved", "IndexedDB उपलब्ध नहीं है": "IndexedDB is not available", "कोई active status नहीं": "No active status", "ये तो आपका अपना कोड है": "That is your own code", "पहले से कॉल चल रही है": "A call is already in progress", "इस स्टेटस को देखा:": "Viewed this status:", "मेरा कोड कॉपी हो गया:": "My code copied:", "फाइल पढ़ी नहीं जा सकी": "File could not be read", "कॉल हिस्ट्री / संपर्क": "Call history / contacts", "प्रोफाइल सेव हो गई ✓": "Profile saved ✓", "मीडिया सेव नहीं हुआ": "Media was not saved", "चालू ✓": "enabled ✓", "कनेक्ट नहीं हो पाया": "Could not connect", "मीडिया सेव रद्द हुआ": "Media save cancelled", "दोस्त बनना चाहता है": "wants to be your friend", "अब आपका दोस्त है": "is now your friend", "प्रोफाइल सेव करें": "Save profile", "दोस्तों के स्टेटस": "Friends' status", "डेटाबेस नहीं खुला": "Database did not open", "मैसेज कॉपी हो गया": "Message copied", "मीडिया नहीं मिला": "Media not found", "यह स्टेटस हटाएँ?": "Delete this status?", "का जवाब:": "reply:", "जवाब दे रहे हैं": "Replying", "कनेक्ट हो गया:": "Connected:", "मिस्ड (बिज़ी)": "Missed (busy)", "भेजा नहीं गया": "Not sent", "भेज रहे हैं": "Sending", "मैसेज लिखो...": "Type a message...", "About / बायो": "About / Bio", "सेटिंग्स सेव": "Save settings", "नया ID जनरेट": "Generate new ID", "मेरा स्टेटस": "My status", "उपलब्ध हूँ!": "Available!", "फोटो भेजें": "Send photo", "लोकल सेव": "Saved locally", "नया स्टेटस": "New status", "24 घंटे": "24 hours", "का Status": "'s Status", "फोटो बदलो": "Change photo", "मेरा कोड:": "My code:", "वीडियो": "Video", "अस्वीकृत": "Declined", "प्रोफाइल": "Profile", "आउटगोइंग": "Outgoing", "आपका नाम": "Your name", "भेजें": "Send", "प्राप्त": "Received", "इनकमिंग": "Incoming", "फोटो": "Photo", "कनेक्ट": "Connect", "स्टेटस": "Status", "कॉल्स": "Calls", "पोस्ट": "Post", "मिस्ड": "Missed", "मैसेज": "Messages", "कॉपी": "Copy", "भाषा बदलने पर ऐप एक बार अपने आप reload होगा।": "The app will reload once when you change the language.", "भाषा / Language": "Language", "भाषा बदलने पर": "When you change the language,"};
+    Object.assign(EN_MAP, { 'टेक्स्ट': 'Text', 'टैप करके अपना स्टेटस लगाएँ': 'Tap to add status update', 'स्टेटस 24 घंटे में अपने आप हटेगा': 'Status is removed automatically after 24 hours' });
+    const EN_KEYS = Object.keys(EN_MAP).sort((a, b) => b.length - a.length);
+    function tr(str) {
+      if (LANG !== 'en' || typeof str !== 'string' || !/[\u0900-\u097F]/.test(str)) return str;
+      for (const k of EN_KEYS) if (str.indexOf(k) >= 0) str = str.split(k).join(EN_MAP[k]);
+      return str;
+    }
+    if (LANG === 'en') {
+      document.documentElement.lang = 'en';
+      const _toast = toast; toast = function (m) { _toast(tr(m)); };
+      const _confirm = window.confirm.bind(window); window.confirm = m => _confirm(tr(m));
+      const _alert = window.alert.bind(window); window.alert = m => _alert(tr(m));
+      const _prompt = window.prompt.bind(window); window.prompt = (m, d) => _prompt(tr(m), d);
+      const skip = n => n.parentElement && n.parentElement.closest('.msg-body, .reply-quote small, script, style, textarea');
+      const fix = root => {
+        const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        let n; const list = [];
+        while ((n = w.nextNode())) list.push(n);
+        list.forEach(t => { if (!skip(t)) { const v = tr(t.nodeValue); if (v !== t.nodeValue) t.nodeValue = v; } });
+        if (root.querySelectorAll) root.querySelectorAll('[placeholder],[title],[alt]').forEach(e => ['placeholder', 'title', 'alt'].forEach(a => { if (e.hasAttribute(a)) { const v = tr(e.getAttribute(a)); if (v !== e.getAttribute(a)) e.setAttribute(a, v); } }));
+      };
+      let busy = false;
+      new MutationObserver(ms => { if (busy) return; busy = true; try { ms.forEach(m => { m.addedNodes.forEach(nd => { if (nd.nodeType === 1) fix(nd); else if (nd.nodeType === 3 && !skip(nd)) nd.nodeValue = tr(nd.nodeValue); }); if (m.type === 'characterData' && !skip(m.target)) { const v = tr(m.target.nodeValue); if (v !== m.target.nodeValue) m.target.nodeValue = v; } }); } finally { busy = false; } }).observe(document.body, { childList: true, subtree: true, characterData: true });
+      fix(document.body);
+    }
+    $('langSel').onchange = e => { localStorage.setItem('pc_lang', e.target.value); location.reload(); };
+    render();
+    loadMeForm();
+    openMediaDB().then(() => toast('फोन की लोकल मीडिया स्टोरेज तैयार ✓'))
+      .catch(() => toast('IndexedDB उपलब्ध नहीं—फोटो स्टोरेज सीमित हो सकती है'));
+    init();
+  </script>
+</body>
+</html>
