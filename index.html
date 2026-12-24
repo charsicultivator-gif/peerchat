@@ -757,7 +757,9 @@
         Object.keys(store).forEach(k => {
           slim[k] = store[k].slice(-500).map(x => {
             const item = { id: x.id, m: x.m, t: x.t, ts: x.ts, status: x.status || 'sent' };
-            if (x.t === 'img') item.mediaKey = x.mediaKey || null;
+            if (x.name) item.name = x.name;
+if (x.seen) item.seen = 1;
+if (x.t === 'img' || x.t === 'file') item.mediaKey = x.mediaKey || null;
             else item.d = x.d;
             if (x.replyTo) item.replyTo = x.replyTo;
             return item;
@@ -1040,8 +1042,19 @@
       const c0 = ct(id);
       if (d.t === 'profile') d = { t: 'profile', p: cleanProfile(d.p) };
       else if (d.t === 'status') d = { t: 'status', items: cleanStatusItems(d.items) };
-      else if (d.t === 'text' || d.t === 'img') {
-        if (typeof d.d !== 'string' || d.d.length > 8000000) return;
+      else if (d.t === 'slike') {
+const x = statusItems.find(y => y.id === String(d.statusId));
+if (x) { x.likes = x.likes || []; if (!x.likes.includes(id)) { x.likes.push(id); localStorage.setItem('pc_status_items', JSON.stringify(statusItems)); toast('❤️ ' + c0.name + ' ने आपका स्टेटस पसंद किया'); } }
+return;
+}
+else if (d.t === 'typing') { if (cur === id) { $('chst').textContent = 'टाइप कर रहे हैं...'; clearTimeout(window.tyT); window.tyT = setTimeout(hdr, 2500); } return; }
+else if (d.t === 'dlv' || d.t === 'read') { (store[id] || []).forEach(x => { if (x.m && x.id === d.msgId && x.status !== 'read') x.status = d.t === 'read' ? 'read' : 'delivered'; }); save(); if (cur === id) drawMsgs(); return; }
+else if (d.t === 'file') {
+if (typeof d.d !== 'string' || d.d.length > 8000000 || !d.d.startsWith('data:')) return;
+d = { t: 'file', d: d.d, name: String(d.name || 'file').slice(0, 120), msgId: SAFE_ID.test(String(d.msgId || '')) ? String(d.msgId) : undefined };
+}
+else if (d.t === 'text' || d.t === 'img') {
+if (typeof d.d !== 'string' || d.d.length > 8000000) return;
         if (d.t === 'img' && !DATA_IMG.test(d.d)) return;
         if (d.t === 'text') d.d = d.d.slice(0, 5000);
         d = { t: d.t, d: d.d, msgId: SAFE_ID.test(String(d.msgId || '')) ? String(d.msgId) : undefined, replyTo: SAFE_ID.test(String(d.replyTo || '')) ? String(d.replyTo) : undefined };
@@ -1075,8 +1088,8 @@
         c.statusItems = (d.items || []).filter(x => now - x.ts < 86400000);
         c.status = c.statusItems.length ? 'नया स्टेटस' : '';
         save(); renderStatus();
-      } else if (d.t === 'text' || d.t === 'img') {
-        receiveMessage(id, d).catch(() => toast('मैसेज आया, लेकिन मीडिया लोकल सेव नहीं हो पाया'));
+      } else if (d.t === 'text' || d.t === 'img' || d.t === 'file') {
+receiveMessage(id, d).catch(() => toast('मैसेज आया, लेकिन मीडिया लोकल सेव नहीं हो पाया'));
         return;
         c.last = Date.now();
         if (cur !== id || document.hidden) {
@@ -1125,7 +1138,9 @@
       } else {
         item.d = d.d;
       }
-      if (d.replyTo) item.replyTo = d.replyTo;
+      if (d.t === 'file') { item.name = d.name; item.d = d.name; item.mediaKey = makeKey(); const bl = dataUrlToBlob(d.d); await putMedia(item.mediaKey, bl, bl.type); }
+if (d.replyTo) item.replyTo = d.replyTo;
+if (d.msgId) send(id, { t: 'dlv', msgId: item.id });
       (store[id] = store[id] || []).push(item);
       c.last = item.ts;
       if (cur !== id || document.hidden) {
@@ -1212,7 +1227,7 @@
     $('statusPhoto').onchange=e=>{if(e.target.files[0]) addMediaStatus(e.target.files[0],'photo');e.target.value='';};
     $('statusVideo').onchange=e=>{if(e.target.files[0]) addMediaStatus(e.target.files[0],'video');e.target.value='';};
     function deleteMyStatus(i){if(!confirm('यह स्टेटस हटाएँ?'))return;statusItems.splice(i,1);save();broadcastStatus();renderStatus();}
-    function showStatusViews(i){const ids=(statusItems[i]&&statusItems[i].views)||[];const names=ids.map(id=>(contacts[id]&&contacts[id].name)||id);alert(names.length?'इस स्टेटस को देखा: \n'+names.join('\n'):'अभी किसी ने यह स्टेटस नहीं देखा।');}
+    function showStatusViews(i){const ids=(statusItems[i]&&statusItems[i].views)||[];const names=ids.map(id=>(contacts[id]&&contacts[id].name)||id);const lk=((statusItems[i]&&statusItems[i].likes)||[]).map(id=>(contacts[id]&&contacts[id].name)||id);if(lk.length)names.push('❤️ पसंद: '+lk.join(', '));alert(names.length?'इस स्टेटस को देखा: \n'+names.join('\n'):'अभी किसी ने यह स्टेटस नहीं देखा।');}
     function viewFriendStatus(id){const c=ct(id), items=(c.statusItems||[]).filter(x=>Date.now()-x.ts<86400000);if(!items.length)return toast(c.status||'कोई active status नहीं');activeStatus={owner:id,item:items[0]};$('statusViewerTitle').textContent=c.name+' का Status';const x=items[0];$('statusViewerBody').innerHTML=x.kind==='photo'?`<img class="status-media" src="${x.data}">`:x.kind==='video'?`<video class="status-media" src="${x.data}" controls autoplay playsinline></video>`:`<h2>${esc(x.text||c.status)}</h2>`;show('statusViewer');send(id,{t:'status_view',statusId:x.id});}
     function replyToStatus(){if(!activeStatus)return;const c=ct(activeStatus.owner);closeOv('statusViewer');openChat(activeStatus.owner);$('txt').value='Status का जवाब: ';$('txt').focus();}
 
@@ -1298,9 +1313,19 @@
             body = '<span>📷 फोटो लोड नहीं हो पाई</span>';
           }
         } else {
-          body = esc(x.d);
+          if (x.t === 'file') {
+const f = await getMedia(x.mediaKey).catch(() => null);
+if (f && f.blob) {
+const u = esc(await blobToDataUrl(f.blob)), ty = f.blob.type;
+if (ty.startsWith('audio/')) body = `<audio controls src="${u}"></audio>`;
+else if (ty.startsWith('video/')) body = `<video controls playsinline style="max-width:100%" src="${u}"></video>`;
+else body = '';
+body += `<div><a href="${u}" download="${esc(x.name)}">📎 ${esc(x.name)}</a></div>`;
+} else body = '📎 ' + esc(x.name) + ' (उपलब्ध नहीं)';
+} else body = esc(x.d);
+if (!x.m && !x.seen && !document.hidden && conns[chatId] && conns[chatId].open) { const o = (store[chatId] || []).find(y => y.id === x.id); if (o) { o.seen = 1; conns[chatId].send({ t: 'read', msgId: x.id }); save(); } }
         }
-        const status = x.m ? (x.status === 'failed' ? 'भेजा नहीं गया' : x.status === 'sent' ? '✓ लोकल सेव' : '◷ भेज रहे हैं') : 'प्राप्त';
+        const status = x.m ? (x.status === 'failed' ? 'भेजा नहीं गया' : x.status === 'read' ? '<b style="color:#34b7f1">✓✓</b>' : x.status === 'delivered' ? '✓✓' : x.status === 'sent' ? '✓' : '◷ भेज रहे हैं') : 'प्राप्त';
         fragments.push(`<div class="msg-wrap ${x.m ? 'mine' : 'theirs'}">
           <div class="m ${x.m ? 'me' : 'th'}" data-mid="${esc(x.id || '')}" oncontextmenu="event.preventDefault();messageMenu('${x.id}',event.clientX,event.clientY)" ontouchstart="startLongPress('message','${x.id}',event.touches[0].clientX,event.touches[0].clientY)" ontouchend="cancelLongPress()">
             ${quoteFor(x)}<div class="msg-body">${body}</div>
@@ -1371,7 +1396,13 @@
         if (!media || !media.blob) throw new Error('फोटो लोकल स्टोरेज में नहीं मिली');
         payload.d = await blobToDataUrl(media.blob);
       }
-      if (item.replyTo) payload.replyTo = item.replyTo;
+      if (item.t === 'file') {
+const f = await getMedia(item.mediaKey);
+if (!f || !f.blob) throw new Error('file missing');
+payload.d = await blobToDataUrl(f.blob);
+payload.name = item.name;
+}
+if (item.replyTo) payload.replyTo = item.replyTo;
       const ok = await send(id, payload);
       item.status = ok ? 'sent' : 'failed';
       save();
@@ -1612,5 +1643,149 @@
       .catch(() => toast('IndexedDB उपलब्ध नहीं—फोटो स्टोरेज सीमित हो सकती है'));
     init();
   </script>
+<script>
+(() => {
+const pic = $('pic');
+pic.accept = 'image/*,audio/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip';
+pic.parentElement.title = 'फाइल भेजें';
+pic.parentElement.firstChild.textContent = '📎';
+const oldPic = pic.onchange;
+pic.onchange = async e => {
+  const f = e.target.files[0];
+  if (!f || !cur) return;
+  if (f.type.startsWith('image/')) return oldPic(e);
+  e.target.value = '';
+  if (f.size > 5e6) return toast('फाइल 5 MB तक ही भेज सकते हैं');
+  const id = cur, item = { id: makeKey(), m: 1, t: 'file', ts: Date.now(), status: 'sending', name: f.name, d: f.name, mediaKey: makeKey() };
+  await putMedia(item.mediaKey, f, f.type);
+  (store[id] = store[id] || []).push(item);
+  ct(id).last = item.ts; save(); drawMsgs(); render();
+  await deliverMessage(id, item);
+};
+let last = 0;
+$('txt').addEventListener('input', () => {
+  const c = conns[cur];
+  if (c && c.open && Date.now() - last > 1500) { last = Date.now(); c.send({ t: 'typing' }); }
+});
+
+const box = document.createElement('div');
+box.className = 'card-box';
+box.innerHTML = '<h3>Chat Backup</h3><p><input id="bkPin" type="password" inputmode="numeric" maxlength="6" placeholder="6 अंकों का PIN"></p><button id="bkS">लोकल बैकअप</button> <button id="bkR">लोकल रिस्टोर</button> <button id="bkD">JSON डाउनलोड</button> <label>JSON से रिस्टोर <input type="file" id="bkF" accept=".json"></label>';
+document.querySelector('#settings .settings-page').appendChild(box);
+async function snapshot(withMedia) {
+  save();
+  const media = {};
+  if (withMedia) for (const x of Object.values(store).flat()) {
+    const m = x.mediaKey && await getMedia(x.mediaKey);
+    if (m && m.blob) media[x.mediaKey] = await blobToDataUrl(m.blob);
+  }
+  return JSON.stringify({ app: 'peerchat', me, contacts, msgs: JSON.parse(localStorage.getItem('pc_msgs') || '{}'), calls: callsLog, media });
+}
+const pin = () => { const v = $('bkPin').value; if (/^\d{6}$/.test(v)) return v; toast('पहले 6 अंकों का PIN डालें'); return null; };
+async function keyFor(p, salt) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(p), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 250000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+const b64 = u => blobToDataUrl(new Blob([u]));
+const unb64 = async u => new Uint8Array(await dataUrlToBlob(u).arrayBuffer());
+async function lock(text, p) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await keyFor(p, salt), new TextEncoder().encode(text));
+  return JSON.stringify({ locked: 1, salt: await b64(salt), iv: await b64(iv), data: await b64(data) });
+}
+async function restore(text) {
+  try {
+    let b = JSON.parse(text);
+    if (b.locked) {
+      const p = pin(); if (!p) return;
+      try {
+        const d = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: await unb64(b.iv) }, await keyFor(p, await unb64(b.salt)), await unb64(b.data));
+        b = JSON.parse(new TextDecoder().decode(d));
+      } catch (e) { return toast('PIN गलत है या फाइल खराब है'); }
+    }
+    if (b.app !== 'peerchat' || !b.me || !b.contacts || !b.msgs) throw 0;
+    if (!confirm('मौजूदा डेटा बैकअप से बदल जाएगा। आगे बढ़ें?')) return;
+    for (const [k, u] of Object.entries(b.media || {})) { const bl = dataUrlToBlob(u); await putMedia(k, bl, bl.type); }
+    Object.assign(me, b.me);
+    for (const [o, n] of [[contacts, b.contacts], [store, b.msgs]]) { Object.keys(o).forEach(k => delete o[k]); Object.assign(o, n); }
+    callsLog.splice(0, callsLog.length, ...(b.calls || []));
+    save(); location.reload();
+  } catch (e) { toast('बैकअप फाइल सही नहीं है'); }
+}
+$('bkS').onclick = async () => { const p = pin(); if (!p) return; try { localStorage.setItem('pc_backup', await lock(await snapshot(false), p)); toast('बैकअप सेव हो गया'); } catch (e) { toast('स्टोरेज भर गई है'); } };
+$('bkR').onclick = () => restore(localStorage.getItem('pc_backup'));
+$('bkD').onclick = async () => { const p = pin(); if (!p) return; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([await lock(await snapshot(true), p)], { type: 'application/json' })); a.download = 'peerchat-backup.json'; a.click(); };
+$('bkF').onchange = async e => { const f = e.target.files[0]; if (f) restore(await f.text()); e.target.value = ''; };
+
+const badge = document.createElement('div');
+badge.textContent = '🔇 Muted'; badge.className = 'hid';
+badge.style.cssText = 'position:absolute;top:16px;left:16px;z-index:9;background:#000a;color:#fff;padding:6px 12px;border-radius:20px';
+$('callov').appendChild(badge);
+const mute = $('mutb');
+mute.onclick = () => {
+  const t = lstream && lstream.getAudioTracks()[0];
+  if (!t) return;
+  t.enabled = !t.enabled;
+  mute.textContent = t.enabled ? '🎤' : '🔇';
+  badge.classList.toggle('hid', t.enabled);
+};
+const flip = document.createElement('button');
+flip.textContent = '🔄'; flip.title = 'कैमरा बदलें';
+$('camb').after(flip);
+let facing = 'user';
+flip.onclick = async () => {
+  const old = lstream && lstream.getVideoTracks()[0];
+  if (!old || !cc) return;
+  const next = facing === 'user' ? 'environment' : 'user';
+  old.stop();
+  let track;
+  try { track = (await navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: next } } })).getVideoTracks()[0]; facing = next; }
+  catch (e) { toast('दूसरा कैमरा नहीं मिला'); track = (await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing } })).getVideoTracks()[0]; }
+  track.enabled = old.enabled;
+  if (!lstream) return track.stop();
+  lstream.removeTrack(old); lstream.addTrack(track);
+  const snd = cc && cc.peerConnection.getSenders().find(x => x.track && x.track.kind === 'video');
+  if (snd) await snd.replaceTrack(track);
+  $('lv').srcObject = lstream;
+};
+const end = document.querySelector('#callov .ctl .red');
+end.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24" fill="#fff" style="transform:rotate(135deg)"><path d="M6.6 10.8a15 15 0 006.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 013 4c0-.6.4-1 1-1h3.500c.6 0 1 .4 1 1 0 1.200.2 2.400.6 3.600.1.3 0 .7-.2 1z"/></svg>';
+end.style.background = '#e53935'; end.title = 'कॉल काटें';
+const oldShow = showCall;
+showCall = (id, video) => {
+  oldShow(id, video);
+  $('cinfo').innerHTML = '';
+  facing = 'user'; mute.textContent = '🎤'; mute.style.opacity = $('camb').style.opacity = 1;
+  badge.classList.add('hid'); flip.classList.toggle('hid', !video);
+};
+})();
+</script>
+<script>
+(() => {
+const bar = document.createElement('div');
+bar.style.cssText = 'display:flex;gap:8px;padding:12px';
+bar.innerHTML = '<button id="stLike">🤍</button><input class="tx" id="stReply" placeholder="स्टेटस का जवाब लिखें..." style="flex:1;min-width:0"><button id="stSend">➤</button>';
+$('statusViewer').appendChild(bar);
+const oldView = viewFriendStatus;
+viewFriendStatus = id => {
+  oldView(id);
+  if (activeStatus && activeStatus.owner === id) { $('stLike').textContent = activeStatus.item.liked ? '❤️' : '🤍'; $('stReply').value = ''; }
+};
+$('stLike').onclick = async () => {
+  const a = activeStatus;
+  if (!a || a.item.liked) return;
+  if (await send(a.owner, { t: 'slike', statusId: a.item.id })) { a.item.liked = 1; $('stLike').textContent = '❤️'; save(); }
+};
+replyToStatus = () => {
+  const a = activeStatus, v = $('stReply').value.trim();
+  if (!a) return;
+  if (!v) return $('stReply').focus();
+  const about = a.item.kind === 'text' ? '“' + a.item.text.slice(0, 60) + '”' : a.item.kind === 'photo' ? '📷' : '🎥';
+  closeOv('statusViewer'); openChat(a.owner);
+  push('text', '↩ Status ' + about + '\n' + v);
+};
+$('stSend').onclick = () => replyToStatus();
+})();
+</script>
 </body>
 </html>
